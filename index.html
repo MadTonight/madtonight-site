@@ -19,14 +19,35 @@ button:focus,input:focus{outline:3px solid #f4b400;outline-offset:2px}
 .small{font-size:.875rem;color:#555}dt{font-weight:700;margin-top:1rem}dd{margin:0}
 footer{border-top:1px solid #ddd;font-size:.875rem;color:#555;padding-bottom:2rem}footer a,main a{color:#c5050c}
 @media(min-width:40rem){h1{font-size:2.5rem}button{width:auto;padding:.8rem 1.5rem}}
+.issue{background:#fff;border:1px solid #ddd;border-radius:12px;padding:1rem;margin:1.5rem 0}
+.issue .label{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#c5050c;margin:0}
+.issue .when{font-size:.85rem;color:#555;margin:.1rem 0 .5rem}
+.issue h2{margin:.25rem 0 .75rem;font-size:1.2rem}
+.issue h3{font-size:1.05rem;margin:1rem 0 .25rem}
+.issue li{margin:.6rem 0}.issue a{word-break:break-word}
+.issue details{margin-top:1rem}.issue summary{font-weight:700;cursor:pointer;color:#c5050c}
+@media(min-width:40rem){
+  .hero{display:grid;grid-template-columns:1.3fr .9fr;gap:1.25rem;align-items:start}
+  .hero .issue{margin-top:0}
+  .hero form{margin-top:0}
+  #iss-rest{grid-column:1/-1}
+}
 </style>
 </head>
 <body>
 <main>
   <a class="brand" href="/">MadTonight</a>
-  <h1>Where Madison's going: tonight, this week, this month.</h1>
-  <p class="sub">One free email a day with the best things to do in Madison: shows, comedy, games, free campus nights, and spots worth knowing. Read it in two minutes, then go.</p>
+  <h1>Madison, tonight. One free email a day.</h1>
+  <p class="sub">The best things to do in Madison, in your inbox at 3 PM CT. Find your people and your night, in person.</p>
 
+  <div class="hero">
+  <section class="issue" id="issue" aria-live="polite">
+    <p class="label" id="iss-label">Latest issue</p>
+    <p class="when" id="iss-when"></p>
+    <h2 id="iss-title"></h2>
+    <div id="iss-body"><p>The newest MadTonight goes out every afternoon at 3 PM CT.
+      <a href="https://buttondown.com/madtonight/archive">Read the latest issue →</a> · Every issue is free to read.</p></div>
+  </section>
   <form action="https://buttondown.com/api/emails/embed-subscribe/madtonight" method="post" target="popupwindow">
     <label for="bd-email">Email</label>
     <input type="email" name="email" id="bd-email" placeholder="your@email.com" autocomplete="email" required>
@@ -47,6 +68,64 @@ footer{border-top:1px solid #ddd;font-size:.875rem;color:#555;padding-bottom:2re
       var el = document.getElementById("m_" + k);
       if (el) el.value = p.get(k) || (k === "utm_source" ? (document.referrer ? "referral" : "direct") : "");
     });
+  </script>
+  <div id="iss-rest"></div>
+  </div>
+  <p class="small" id="iss-links" hidden><a id="iss-open" href="https://buttondown.com/madtonight/archive">Open this issue on its own page →</a> ·
+    <a href="https://buttondown.com/madtonight/archive">Past issues</a></p>
+  <script>
+  (function(){
+    var OK={P:1,UL:1,OL:1,LI:1,STRONG:1,EM:1,B:1,I:1,A:1,BR:1,H2:1,H3:1};
+    function clean(node){ // keep simple tags, https links only, drop template leftovers
+      Array.prototype.slice.call(node.childNodes).forEach(function(n){
+        if(n.nodeType===3){ if(n.nodeValue.indexOf("{{")>-1) n.nodeValue=""; return; }
+        if(n.nodeType!==1){ n.remove(); return; }
+        if(!OK[n.tagName]){ clean(n); while(n.firstChild) n.parentNode.insertBefore(n.firstChild,n); n.remove(); return; }
+        var href=n.tagName==="A"?(n.getAttribute("href")||""):"";
+        Array.prototype.slice.call(n.attributes).forEach(function(a){ n.removeAttribute(a.name); });
+        if(n.tagName==="A"){
+          if(!/^https:\/\//.test(href)||/referral_code|\{\{|%7B%7B/i.test(href)){ while(n.firstChild) n.parentNode.insertBefore(n.firstChild,n); n.remove(); return; }
+          n.setAttribute("href",href); n.setAttribute("rel","noopener");
+        }
+        clean(n);
+      });
+    }
+    var ct={timeZone:"America/Chicago"};
+    function day(d){ return d.toLocaleDateString("en-US",Object.assign({weekday:"long",month:"short",day:"numeric"},ct)); }
+    fetch("https://buttondown.com/madtonight/rss",{credentials:"omit",referrerPolicy:"no-referrer"})
+    .then(function(r){ if(!r.ok) throw 0; return r.text(); })
+    .then(function(xml){
+      var it=new DOMParser().parseFromString(xml,"text/xml").querySelector("item"); if(!it) return;
+      var title=it.querySelector("title").textContent, link=it.querySelector("link").textContent,
+          pub=new Date(it.querySelector("pubDate").textContent),
+          doc=new DOMParser().parseFromString(it.querySelector("description").textContent,"text/html"), b=doc.body;
+      // drop masthead lines we already show on the page
+      Array.prototype.slice.call(b.querySelectorAll("h1")).forEach(function(n){n.remove();});
+      Array.prototype.slice.call(b.querySelectorAll("p")).forEach(function(p){
+        var t=p.textContent.trim(); if(/^Where Madison's going/.test(t)||/^New here\?/.test(t)) p.remove(); });
+      clean(b);
+      // split: everything up to the 2nd H2 stays open; the rest goes in <details>
+      var h2s=b.querySelectorAll("h2"), out=document.createElement("div");
+      if(h2s.length>1){
+        var det=document.createElement("details"), sum=document.createElement("summary");
+        sum.textContent="Show the rest of this issue (This Week, This Month, Spot of the night)"; det.appendChild(sum);
+        var n=h2s[1]; while(n){ var nx=n.nextSibling; det.appendChild(n); n=nx; }
+        while(b.firstChild) out.appendChild(b.firstChild); out.appendChild(det);
+      } else { while(b.firstChild) out.appendChild(b.firstChild); }
+      out.querySelectorAll("h2").forEach(function(h){ var h3=document.createElement("h3"); h3.innerHTML=h.innerHTML; h.replaceWith(h3); });
+      var today=day(new Date()), d=day(pub);
+      document.getElementById("iss-label").textContent=(d===today?"Tonight · ":"Latest issue · ")+d;
+      document.getElementById("iss-when").textContent=(d===today?"":"A new one lands at 3 PM CT.");
+      document.getElementById("iss-title").textContent=title;
+      var body=document.getElementById("iss-body"); body.innerHTML="";
+      var rest=document.getElementById("iss-rest"); rest.innerHTML="";
+      var det=out.querySelector("details");
+      if(det) out.removeChild(det);
+      while(out.firstChild) body.appendChild(out.firstChild);
+      if(det){ det.className="issue"; rest.appendChild(det); }
+      document.getElementById("iss-open").href=link; document.getElementById("iss-links").hidden=false;
+    }).catch(function(){ /* keep the static fallback */ });
+  })();
   </script>
 
   <ul>
