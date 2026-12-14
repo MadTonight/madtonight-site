@@ -343,13 +343,13 @@ li a{word-break:break-word}
   <a class="brand" href="/">MadTonight</a>
   <h1>This weekend in Madison</h1>
   <p class="dates">@@DATELINE@@</p>
-  <p class="sub">Friday, Saturday and Sunday around Madison, gathered from the free daily MadTonight email. Every pick here ran in a real issue and was checked that day. Find your people and your night, in person.</p>
+  <p class="sub">Friday, Saturday and Sunday around Madison, gathered from the free daily MadTonight email. Every pick here ran in a real issue and was checked that day; tap Source before you go. Find your people and your night, in person.</p>
   <p class="updated">@@UPDATED@@</p>
 
   <div id="weekend">
 @@DAYS@@
   </div>
-  <p id="wk-empty" hidden>This week's picks land here after the 3 PM CT email.</p>
+  <p id="wk-empty" hidden>New picks land here after each day's 3 PM CT email.</p>
 
   <p>Want tonight's picks every afternoon? MadTonight is one free email a day at 3 PM CT.</p>
   <form action="https://buttondown.com/api/emails/embed-subscribe/madtonight" method="post" target="popupwindow">
