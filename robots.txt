@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://madtonight.com/sitemap.xml
