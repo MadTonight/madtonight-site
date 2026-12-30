@@ -265,6 +265,7 @@ def preview_picks(issues, day, now):
     window = [i for i in issues if now - dt.timedelta(days=7) <= i.pub <= now]
     picks = {}  # key -> (html, issue) ; later issues overwrite earlier ones
     order = []
+    by_title, alias = {}, {}
     for iss in window:  # oldest first
         for prefix in ("This Week", "This Month"):
             _, nodes = section(iss, prefix)
@@ -280,9 +281,18 @@ def preview_picks(issues, day, now):
                     if not x or blocked(x):
                         continue
                     k = dedupe_key(x)
+                    # Same title on the same day from an earlier issue is the same event,
+                    # even when the Source URL changed (e.g. calendar page vs event page).
+                    t = norm_title(x)
+                    prev = by_title.get(t)
+                    if prev and prev != k and picks[prev][1] is not iss:
+                        alias[k] = prev
+                        k = prev
+                    k = alias.get(k, k)
                     if k not in picks:
                         order.append(k)
                     picks[k] = (x, iss)
+                    by_title[t] = k
     return [picks[k] for k in order]
 
 
