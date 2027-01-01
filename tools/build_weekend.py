@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Build https://madtonight.com/this-weekend/ from the public Buttondown RSS feed.
+"""Build https://madtonight.com/this-weekend/ from the public Buttondown RSS feed
+and today's local issue draft.
 
 Spec: Marketing Lead, promo/growth-feature-proposal-2026-12-16.md, section 3.
-Only published issues (the RSS feed) are used. Nothing is written by hand.
+Published issues come from the RSS feed. If today's (America/Chicago)
+/workspace/madtonight/YYYY-MM-DD.md exists and the RSS feed doesn't have today's
+issue yet, that draft is merged as today's 3:00 PM CT issue. RSS wins when both
+exist. Only the exact dated file is read; -notes.md and -checklist.md are ignored.
+Nothing is written by hand.
 
 Usage:
   python3 tools/build_weekend.py                      # fetch live feed, write this-weekend/index.html
   python3 tools/build_weekend.py --feed saved.xml --now 2026-12-10T16:00 --out /tmp/x.html
+  python3 tools/build_weekend.py --local-dir /tmp/issues --now 2027-01-02T09:30 --out /tmp/x.html
+  python3 tools/build_weekend.py --no-local           # RSS only
   --now is Central Time (America/Chicago), for testing against saved feeds.
 
 Fails safely: on any parse problem or failed safety check it exits non-zero and
@@ -20,6 +27,7 @@ from zoneinfo import ZoneInfo
 
 CT = ZoneInfo("America/Chicago")
 FEED = "https://buttondown.com/madtonight/rss"
+DEFAULT_LOCAL_DIR = "/workspace/madtonight"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_OUT = os.path.join(ROOT, "this-weekend", "index.html")
 
@@ -150,6 +158,8 @@ def blocked(h):
 class Issue:
     def __init__(self, title, link, pub, body):
         self.title, self.link, self.pub = title, link, pub
+        self.local = False
+        self.advance = False
         self.date = pub.astimezone(CT).date()
         self.root = parse_fragment(body)
         self.sections = {}  # heading -> [nodes]
@@ -175,6 +185,110 @@ def load_feed(path_or_none):
         issues.append(Issue(it.findtext("title") or "", it.findtext("link") or "", pub, it.findtext("description") or ""))
     issues.sort(key=lambda i: i.pub)
     return issues
+
+
+try:
+    import markdown as _markdown
+except ImportError:
+    _markdown = None
+
+
+def md_inline(s):
+    def emph(t):
+        t = html.escape(t, quote=False)
+        t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+        t = re.sub(r"(?<!\w)__(.+?)__(?!\w)", r"<strong>\1</strong>", t)
+        t = re.sub(r"\*(?!\s)(.+?)(?<!\s)\*", r"<em>\1</em>", t)
+        t = re.sub(r"(?<!\w)_(?!\s)(.+?)(?<!\s)_(?!\w)", r"<em>\1</em>", t)
+        return t
+
+    link = re.compile(r"\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)")
+    out, pos = [], 0
+    for m in link.finditer(s):
+        out.append(emph(s[pos:m.start()]))
+        out.append('<a href="%s">%s</a>' % (html.escape(html.unescape(m.group(2)), quote=True), emph(m.group(1))))
+        pos = m.end()
+    out.append(emph(s[pos:]))
+    return "".join(out)
+
+
+def small_markdown(text):
+    """Convert the newsletter's Markdown to HTML when the markdown package is absent."""
+    out, para, items = [], [], []
+
+    def flush_para():
+        if para:
+            out.append("<p>" + md_inline(" ".join(para)) + "</p>")
+            para.clear()
+
+    def flush_list():
+        if items:
+            out.append("<ul>\n" + "\n".join("<li>" + md_inline(x) + "</li>" for x in items) + "\n</ul>")
+            items.clear()
+
+    for raw in text.splitlines():
+        s = raw.strip()
+        h = re.match(r"^(#{1,6})\s+(.+?)(?:\s+#+)?$", s)
+        li = re.match(r"^[-*+]\s+(.*)$", s)
+        if not s:
+            flush_para()
+        elif h:
+            flush_para()
+            flush_list()
+            level = len(h.group(1))
+            out.append("<h%d>%s</h%d>" % (level, md_inline(h.group(2)), level))
+        elif li:
+            flush_para()
+            items.append(li.group(1))
+        elif items and raw[:1].isspace():
+            items[-1] += " " + s
+        elif re.fullmatch(r"(?:-{3,}|\*{3,}|_{3,})", s):
+            flush_para()
+            flush_list()
+            out.append("<hr>")
+        else:
+            flush_list()
+            para.append(s)
+    flush_para()
+    flush_list()
+    return "\n".join(out)
+
+
+def load_local_issue(local_dir, day):
+    """Read only the issue named YYYY-MM-DD.md, never its notes or checklist."""
+    if not local_dir:
+        return None
+    path = os.path.join(local_dir, day.isoformat() + ".md")
+    if not os.path.isfile(path):
+        return None
+    with open(path, encoding="utf-8-sig") as f:
+        text = f.read()
+    if text.startswith("---\n"):
+        end = text.find("\n---", 4)
+        if end != -1:
+            text = text[end + 4:].lstrip("\n")
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    title = "MadTonight — %s" % day.isoformat()
+    body_lines = []
+    for line in text.splitlines():
+        subject = re.match(r"^(?:\*\*Subject:\*\*|\*\*Subject\*\*:|Subject:)\s*(.*?)\s*$", line)
+        if subject:
+            title = subject.group(1)
+            continue
+        if re.match(r"^(?:\*\*Preview text:\*\*|\*\*Preview text\*\*:|Preview text:)", line):
+            continue
+        body_lines.append(line)
+    body = "\n".join(body_lines)
+    if _markdown is not None:
+        body_html = _markdown.markdown(body)
+    else:
+        body_html = small_markdown(body)
+    pub = dt.datetime(day.year, day.month, day.day, 15, 0, tzinfo=CT)
+    issue = Issue(title, "", pub, body_html)
+    issue.local = True
+    issue.advance = True
+    tonight_block(issue)  # fail safely on an incomplete or mismatched draft
+    return issue
 
 
 def section(issue, prefix):
@@ -262,7 +376,8 @@ def norm_title(h):
 
 def preview_picks(issues, day, now):
     """Rule 2: bullets from This Week / This Month lists of issues published in the past 7 days."""
-    window = [i for i in issues if now - dt.timedelta(days=7) <= i.pub <= now]
+    window = [i for i in issues if (now - dt.timedelta(days=7) <= i.pub <= now)
+              or (i.advance and i.date == now.astimezone(CT).date())]
     picks = {}  # key -> (html, issue) ; later issues overwrite earlier ones
     order = []
     by_title, alias = {}, {}
@@ -403,8 +518,23 @@ li a{word-break:break-word}
 """
 
 
-def build(feed, now):
-    issues = [i for i in load_feed(feed) if i.pub <= now]
+def build(feed, now, local_dir=DEFAULT_LOCAL_DIR):
+    all_rss = load_feed(feed)
+    issues = [i for i in all_rss if i.pub <= now]
+    today_ct = now.astimezone(CT).date()
+    same_day_rss = [i for i in all_rss if i.date == today_ct]
+    if local_dir:
+        if same_day_rss:
+            # RSS always wins, even if today's RSS item is timestamped later today.
+            for i in same_day_rss:
+                if i.pub > now:
+                    i.advance = True
+                    issues.append(i)
+        else:
+            local = load_local_issue(local_dir, today_ct)
+            if local is not None:
+                issues.append(local)
+        issues.sort(key=lambda i: i.pub)
     if not issues:
         raise ValueError("feed has no published issues")
     wk = weekend_for(now)
@@ -427,7 +557,8 @@ def build(feed, now):
                 n += len(items)
             if also:
                 lines.append('      <p class="also" data-src-date="%s">%s</p>' % (iss.date.isoformat(), also))
-            lines.append('      <p><a href="%s">Full %s issue →</a></p>' % (html.escape(iss.link, quote=True), name))
+            if not iss.local:  # the individual issue link isn't available before sending
+                lines.append('      <p><a href="%s">Full %s issue →</a></p>' % (html.escape(iss.link, quote=True), name))
         else:  # rule 2
             picks = preview_picks(issues, d, now)
             if picks:
@@ -442,6 +573,8 @@ def build(feed, now):
         blocks.append("\n".join(lines))
     last = issues[-1].date
     updated = "Updated %s, %s %d, after the 3 PM CT email." % (DAYFULL[last.weekday()], MONFULL[last.month - 1][:3], last.day)
+    if issues[-1].local:
+        updated = "Updated %s, %s %d, including the issue for 3 PM CT." % (DAYFULL[last.weekday()], MONFULL[last.month - 1][:3], last.day)
     dateline = "%s, %s – %s, %s" % (DAYFULL[wk[0].weekday()], fmt_md(wk[0]), DAYFULL[wk[2].weekday()], fmt_md(wk[2]))
     page = (PAGE.replace("@@DATELINE@@", dateline).replace("@@UPDATED@@", updated)
             .replace("@@DAYS@@", "\n".join(blocks)))
@@ -457,11 +590,16 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--feed", help="saved RSS file (default: fetch live feed)")
     ap.add_argument("--now", help="Central Time 'YYYY-MM-DDTHH:MM' to simulate (default: now)")
+    local = ap.add_mutually_exclusive_group()
+    local.add_argument("--local-dir", default=DEFAULT_LOCAL_DIR,
+                       help="directory of YYYY-MM-DD.md issues (default: %(default)s)")
+    local.add_argument("--no-local", action="store_const", const=None, dest="local_dir",
+                       help="use only the RSS feed")
     ap.add_argument("--out", default=DEFAULT_OUT)
     a = ap.parse_args()
     now = dt.datetime.fromisoformat(a.now).replace(tzinfo=CT) if a.now else dt.datetime.now(CT)
     try:
-        page, wk, counts = build(a.feed, now)
+        page, wk, counts = build(a.feed, now, a.local_dir)
     except Exception as e:  # fail safely: keep the last good page
         print("build failed, leaving %s unchanged: %s" % (a.out, e), file=sys.stderr)
         return 1
