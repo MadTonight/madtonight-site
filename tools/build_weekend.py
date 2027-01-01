@@ -468,7 +468,7 @@ li a{word-break:break-word}
   <a class="brand" href="/">MadTonight</a>
   <h1>This weekend in Madison</h1>
   <p class="dates">@@DATELINE@@</p>
-  <p class="sub">Friday, Saturday and Sunday around Madison, gathered from the free daily MadTonight email. Every pick here ran in a real issue and was checked that day; tap Source before you go. Find your people and your night, in person.</p>
+  <p class="sub">Friday, Saturday and Sunday around Madison, gathered from the free daily MadTonight email. Every pick here comes from a MadTonight issue, including today's 3 PM one, and was checked that day; tap Source before you go. Find your people and your night, in person.</p>
   <p class="updated">@@UPDATED@@</p>
 
   <div id="weekend">
